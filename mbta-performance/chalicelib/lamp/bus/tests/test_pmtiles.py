@@ -48,9 +48,9 @@ def _segment(
         # In the GeoParquet, but not the tiles: the map works delay out from the two times.
         "free_flow_traversals": 14,
         "p50_delay_seconds": 18.14,
-        # Arrival to arrival, and dwell: in the GeoParquet, but not the segment tiles.
+        # Arrival to arrival: the speed reaches the tiles, its time and the dwell don't.
         "p50_total_time_seconds": 97.26,
-        "p50_speed_mph": 10.2,
+        "p50_speed_mph": 10.2348,
         "median_dwell_seconds": 23.4,
         "terminal_section": terminal_section,
         "coordinates": [(-71.05, 42.36), (-71.06, 42.37)],
@@ -130,6 +130,7 @@ class TestBuildPmtilesBytes(unittest.TestCase):
 
         properties = self.written_properties[0]
         self.assertEqual(properties["p50_running_speed_mph"], 11.5)
+        self.assertEqual(properties["p50_speed_mph"], 10.2)
         # Written as JSON integers, not 500.0, so tippecanoe stores them as integers too.
         self.assertIs(type(properties["segment_length_m"]), int)
         self.assertEqual(properties["segment_length_m"], 500)
@@ -194,10 +195,13 @@ class TestBuildPmtilesBytes(unittest.TestCase):
         self.assertIsNone(properties.get("free_flow_running_time_seconds"))
         self.assertEqual(properties["p50_running_time_seconds"], 80)
 
-    def test_only_running_time_reaches_the_segment_tiles(self):
-        # The segments show street running time only; time at the stop is on the dwell layer.
+    def test_only_the_arrival_to_arrival_speed_reaches_the_segment_tiles(self):
+        # Time at the stop is on the dwell layer, and the map works the arrival-to-arrival time
+        # back out of its speed.
         self.assertFalse([column for column in pmtiles.TILE_PROPERTIES if "dwell" in column or "total" in column])
-        self.assertNotIn("p50_speed_mph", pmtiles.TILE_PROPERTIES)
+        self.assertIn("p50_speed_mph", pmtiles.TILE_PROPERTIES)
+        self.assertNotIn("p10_speed_mph", pmtiles.TILE_PROPERTIES)
+        self.assertNotIn("p90_speed_mph", pmtiles.TILE_PROPERTIES)
 
     def test_all_day_rows_reach_tippecanoe_with_the_same_properties_as_a_band(self):
         # The map filters on an exact time_band match, so all_day must arrive as a plain
