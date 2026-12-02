@@ -49,8 +49,14 @@ def trip_running_times(traversals: pd.DataFrame) -> pd.DataFrame:
     midday trip all the way. Free flow is taken from these same traversals, every date and day
     type, as aggregate_segments takes it. A traversal with no usable running time
     (build_traversals) counts toward the trip's length but not its covered length.
+
+    Only the columns used here are kept before the merge, which copies every row: this runs at
+    the end of the monthly job, with that month's traversals still in memory.
     """
-    traversals = with_time_bands(traversals)
+    columns = TRIP_KEY + SEGMENT_KEY + ["depart_seconds", "running_time_seconds", "segment_length_m"]
+    if "day_type" in traversals.columns:
+        columns.append("day_type")
+    traversals = with_time_bands(traversals[columns])
     free_flow = free_flow_running_times(traversals, SEGMENT_KEY)
     timed = traversals.merge(free_flow[SEGMENT_KEY + ["free_flow_running_time_seconds"]], on=SEGMENT_KEY, how="left")
     covered = timed.running_time_seconds.notna() & timed.free_flow_running_time_seconds.notna()
