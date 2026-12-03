@@ -111,6 +111,11 @@ SPEED_RANGE_MINIMUM_TRAVERSALS = 10
 # segments.free_flow_running_times), and null where there aren't enough quiet-hour trips to say.
 # The map works out delay against it from p50_running_time_seconds, so p50_delay_seconds itself
 # isn't in the tiles.
+#
+# p50_speed_mph is the arrival-to-arrival speed again, beside the running speed, for the map's
+# toggle between the two (t-performance-dash#1684): it counts the time at the from-stop, so it's
+# closer to how fast a trip goes. The map works its time back out from segment_length_m, so
+# p50_total_time_seconds stays out, as do its speed range and the dwell, which is on its own layer.
 TILE_PROPERTIES = [
     "route_id",
     "direction_id",
@@ -119,6 +124,7 @@ TILE_PROPERTIES = [
     "time_band",
     "day_type",
     "p50_running_speed_mph",
+    "p50_speed_mph",
     "n_traversals",
     "n_interpolated",
     "segment_length_m",
@@ -249,6 +255,7 @@ def _round_for_tiles(frame):
     """
     return frame.assign(
         p50_running_speed_mph=frame.p50_running_speed_mph.round(1),
+        p50_speed_mph=frame.p50_speed_mph.round(1),
         segment_length_m=frame.segment_length_m.round().astype("Int64"),
         running_length_m=frame.running_length_m.round().astype("Int64"),
         p50_running_time_seconds=frame.p50_running_time_seconds.round().astype("Int64"),
@@ -271,7 +278,7 @@ def build_pmtiles_bytes(frame, coordinates_column: str = "coordinates") -> bytes
     """Serialise a DataFrame with a coordinate-list column to a PMTiles tileset, in memory.
 
     Only `TILE_PROPERTIES` (plus geometry) reach tippecanoe -- everything else in `frame`
-    (the arrival-to-arrival and dwell columns, say) is dropped first.
+    (the arrival-to-arrival time and the dwell, say) is dropped first.
     """
     _require_tippecanoe()
     columns = [coordinates_column] + [column for column in TILE_PROPERTIES if column in frame.columns]
