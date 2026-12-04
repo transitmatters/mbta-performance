@@ -66,6 +66,9 @@ def process_events(
 
     df["event_time"] = df["service_date"] + pd.to_timedelta(df["event_time_sec"], unit="s")
     df.drop(columns=["event_time_sec"], inplace=True)
+    # 2025+ source files have some events (mostly NONREV trips) with event_time "NA". They'd be written with
+    # an empty event_time, which the Data Dashboard can't parse, so leave them out.
+    df = df.dropna(subset=["event_time"])
 
     if "sync_stop_sequence" in df.columns:
         df.rename(columns={"sync_stop_sequence": "stop_sequence"}, inplace=True)
