@@ -102,6 +102,20 @@ class TestProcess(unittest.TestCase):
         self.assertEqual(len(df), 3)
         self.assertTrue(df.scheduled_headway.isna().all())
 
+    def test_process_events_drops_events_without_a_time(self):
+        """Source rows with no event time (NA in 2025+ files) aren't written."""
+        events = self.sample_events.astype({"event_time_sec": "object"})
+        events.loc[1, "event_time_sec"] = "NA"
+        events.to_csv(self.test_csv, index=False)
+
+        with mock.patch("chalicelib.historic.process.add_gtfs_headways", side_effect=lambda x: x):
+            with mock.patch("chalicelib.historic.process.to_disk") as mock_to_disk:
+                process.process_events(str(self.test_csv), self.temp_dir, nozip=True)
+
+        df = mock_to_disk.call_args[0][0]
+        self.assertEqual(list(df.stop_id), ["70061", "70061"])
+        self.assertFalse(df.event_time.isna().any())
+
     def test_whole_months(self):
         """Date ranges widen to whole calendar months, since each output file holds one month."""
         d = datetime.date
