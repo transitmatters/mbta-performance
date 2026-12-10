@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from ... import parallel, s3
+from .gtfs_cache import local_archive_path
 from ..ingest import S3_BUCKET, S3_KEY_TEMPLATE, fetch_pq_file_from_remote, ingest_pq_file, upload_to_s3
 
 _parallel_upload = parallel.make_parallel(upload_to_s3)
@@ -16,31 +17,8 @@ STOP_FILES_PER_DAY = 500
 PUT_COST_PER_1000 = 0.005
 S3_PREFIX = S3_KEY_TEMPLATE.split("{stop_id}")[0]
 
-# GTFS feeds are cached here between runs, which matters more than it looks:
-# objects in s3://tm-gtfs transition to Glacier Instant Retrieval 180 days after
-# upload, and retrieval is billed at $0.03/GB against ~450MB per feed. Access is
-# still millisecond -- there is no restore step and nothing to wait for -- but
-# you pay per read, and an object is NOT promoted back to Standard by being read.
-#
-# Keeping this directory populated means a repeated backfill over the same
-# stretch of history pays retrieval once rather than once per run. If you are
-# about to do several passes over data older than ~6 months, either preserve
-# ./feeds between runs or promote the feeds you need back to Standard first:
-#
-#   aws s3 cp s3://tm-gtfs/<feed_key>/ s3://tm-gtfs/<feed_key>/ \
-#       --recursive --storage-class STANDARD
-#
-# For scale: re-reading the entire 205GB archive once costs about $6.
-# Set GTFS_DATA_DIR to share cached feeds between repos when running locally;
-# an explicit LOCAL_ARCHIVE_PATH still takes precedence.
-GTFS_DATA_DIR = os.environ.get("GTFS_DATA_DIR")
-LOCAL_ARCHIVE_PATH = os.environ.get(
-    "LOCAL_ARCHIVE_PATH",
-    os.path.join(os.path.expanduser(GTFS_DATA_DIR), "sqlite_feeds") if GTFS_DATA_DIR else "./feeds",
-)
-if GTFS_DATA_DIR:
-    # mbta-gtfs-sqlite only creates the last path component itself
-    os.makedirs(os.path.expanduser(GTFS_DATA_DIR), exist_ok=True)
+# GTFS feeds come from the cache shared with other repos (see gtfs_cache.py). s3://tm-gtfs is mostly
+# Glacier Instant Retrieval, billed per read, so missing the cache on a full run costs ~$17.
 
 
 def backfill_all_in_index(force: bool = False):
@@ -49,6 +27,7 @@ def backfill_all_in_index(force: bool = False):
     Files whose bytes already match S3 are skipped, so a re-run only pays for what changed.
     force=True uploads every file regardless.
     """
+    archive_path = local_archive_path()  # before the prompt, so a missing cache stops the run
 
     # all dates that LAMP has data for, starting from 2019-09-15
     dates = pd.date_range(EARLIEST_LAMP_DATA, date.today() - timedelta(days=1), freq="d")
@@ -84,7 +63,7 @@ def backfill_all_in_index(force: bool = False):
         # allow_build: this runs on a laptop, so it can build a missing feed and
         # publish it. Lambda cannot -- see chalicelib/gtfs.py.
         processed_daily_events = ingest_pq_file(
-            pq_df, date_to_backfill, local_archive_path=LOCAL_ARCHIVE_PATH, allow_build=True
+            pq_df, date_to_backfill, local_archive_path=archive_path, allow_build=True
         )
 
         # split daily events by stop_id and parallel upload to s3
