@@ -6,6 +6,7 @@ import pandas as pd
 
 from ... import s3
 from ..bus_constants import BUS_S3_BUCKET, BUS_S3_KEY_TEMPLATE
+from .gtfs_cache import local_archive_path
 from ..bus_ingest import RTE_DIR_STOP, _parallel_upload, fetch_bus_pq_file_from_remote, ingest_bus_pq_file
 
 logger = logging.getLogger(__name__)
@@ -24,17 +25,6 @@ FILES_PER_DAY = 2_300
 PUT_COST_PER_1000 = 0.005
 S3_PREFIX = BUS_S3_KEY_TEMPLATE.split("{route_id}")[0]
 
-# Set GTFS_DATA_DIR to share cached feeds between repos when running locally;
-# an explicit LOCAL_ARCHIVE_PATH still takes precedence.
-GTFS_DATA_DIR = os.environ.get("GTFS_DATA_DIR")
-LOCAL_ARCHIVE_PATH = os.environ.get(
-    "LOCAL_ARCHIVE_PATH",
-    os.path.join(os.path.expanduser(GTFS_DATA_DIR), "sqlite_feeds") if GTFS_DATA_DIR else "./feeds",
-)
-if GTFS_DATA_DIR:
-    # mbta-gtfs-sqlite only creates the last path component itself
-    os.makedirs(os.path.expanduser(GTFS_DATA_DIR), exist_ok=True)
-
 
 def backfill_all_bus_dates(start_date: date = EARLIEST_BUS_LAMP_DATA, force: bool = False):
     """Backfill all dates with bus LAMP data, most recent to oldest.
@@ -42,6 +32,7 @@ def backfill_all_bus_dates(start_date: date = EARLIEST_BUS_LAMP_DATA, force: boo
     Files whose bytes already match S3 are skipped, so a re-run only pays for what changed.
     force=True uploads every file regardless.
     """
+    archive_path = local_archive_path()  # before the prompt, so a missing cache stops the run
 
     if start_date < EARLIEST_BUS_LAMP_DATA:
         raise ValueError(f"start_date {start_date} is before earliest available data {EARLIEST_BUS_LAMP_DATA}")
@@ -78,7 +69,7 @@ def backfill_all_bus_dates(start_date: date = EARLIEST_BUS_LAMP_DATA, force: boo
             continue
 
         logger.info(f"Processing {date_to_backfill}")
-        processed = ingest_bus_pq_file(pq_df, date_to_backfill, local_archive_path=LOCAL_ARCHIVE_PATH, allow_build=True)
+        processed = ingest_bus_pq_file(pq_df, date_to_backfill, local_archive_path=archive_path, allow_build=True)
 
         group_event_groups = processed.groupby(RTE_DIR_STOP)
         logger.info(f"Uploading events for {len(group_event_groups)} route-direction-stop groups to S3")

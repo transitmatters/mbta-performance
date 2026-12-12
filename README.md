@@ -57,7 +57,7 @@ If you want more verbose logging and debug info, export `DEBUG` as log level. Ho
 export LOG_LEVEL="DEBUG"
 ```
 
-GTFS feeds are cached locally (`data/gtfs_archives/` for historic, `./feeds` for LAMP backfills, and just the current feed in `gtfs_feeds/` under the system temp directory, usually `/tmp`, for the daily ingests, as in Lambda). To share one cache with other TransitMatters repos, point `GTFS_DATA_DIR` at a common directory; archives go in `$GTFS_DATA_DIR/gtfs_archives` and sqlite feeds in `$GTFS_DATA_DIR/sqlite_feeds`.
+Local backfills must use the GTFS cache shared by every TransitMatters repo. Point `GTFS_DATA_DIR` at it: sqlite feeds go in `$GTFS_DATA_DIR/sqlite_feeds` and historic archives in `$GTFS_DATA_DIR/gtfs_archives`. The LAMP rail and bus backfills exit without it. Don't point `LOCAL_ARCHIVE_PATH` anywhere else: most of `s3://tm-gtfs` is in Glacier Instant Retrieval, billed per GB read, plus S3 egress to your machine, so a full backfill that misses the cache costs ~$17 and ~200 GB of disk. (The daily ingests keep just the current feed in `gtfs_feeds/` under the system temp directory, as in Lambda.)
 
 ```shell
 export GTFS_DATA_DIR="$HOME/transitmatters-gtfs"
